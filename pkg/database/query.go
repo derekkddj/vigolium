@@ -267,6 +267,9 @@ func newRawPredicate(build func(rawRequest, rawResponse string) string) dialectP
 	return dialectPredicate{sqlite: render(driverSQLite), postgres: render(driverPostgres)}
 }
 
+const confidenceSortRankExpr = "CASE f.confidence" +
+	" WHEN 'certain' THEN 3 WHEN 'firm' THEN 2 WHEN 'tentative' THEN 1 ELSE 0 END"
+
 var (
 	// recordSearchPredicate scans http_records: URL, path, and the raw
 	// request/response corpus (headers + body). Four ? placeholders.
@@ -1454,7 +1457,7 @@ func (fqb *FindingsQueryBuilder) mapFindingSortColumn(name string) string {
 	case "module_id":
 		return "f.module_id"
 	case "confidence":
-		return "f.confidence"
+		return confidenceSortRankExpr
 	default:
 		return "f.found_at"
 	}
