@@ -34,11 +34,17 @@ func seedDBExportPagingRecords(t *testing.T, db *database.DB, project string, n 
 	t.Helper()
 	ctx := context.Background()
 	base := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	// A finding may reference only records of its own project, and an empty
+	// finding project is the default project.
+	recordProject := project
+	if recordProject == "" {
+		recordProject = database.DefaultProjectUUID
+	}
 	for i := 0; i < n; i++ {
 		suffix := fmt.Sprintf("%02d", i)
 		_, err := db.NewInsert().Model(&database.HTTPRecord{
 			UUID:                "rec-" + suffix,
-			ProjectUUID:         project,
+			ProjectUUID:         recordProject,
 			Scheme:              "http",
 			Hostname:            "host" + suffix + ".example",
 			Port:                80,

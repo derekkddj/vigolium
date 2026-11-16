@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/grafana/sobek"
+	"github.com/vigolium/vigolium/pkg/evidence"
 	gohttp "github.com/vigolium/vigolium/pkg/http"
 )
 
@@ -26,6 +27,7 @@ type cacheEntry struct {
 	raw       []byte
 	elapsed   int64
 	createdAt time.Time
+	exchange  *evidence.Exchange
 }
 
 func newHTTPCache() *httpCache {
@@ -192,7 +194,9 @@ func httpCacheFuncDefs() []JSFuncDef {
 					key := cacheKey("GET", urlStr, headers, "")
 
 					if entry, ok := cache.get(key); ok {
-						return buildResponseObject(vm, entry.raw, entry.elapsed)
+						result := buildResponseObject(vm, entry.raw, entry.elapsed, entry.exchange)
+						_ = result.ToObject(vm).Set("cached", true)
+						return result
 					}
 
 					resp := doRequest(vm, opts.HTTPClient, "GET", urlStr, "", headers)
@@ -209,6 +213,7 @@ func httpCacheFuncDefs() []JSFuncDef {
 								raw:       rawBytes,
 								elapsed:   elapsedMs,
 								createdAt: time.Now(),
+								exchange:  exchangeFromValue(vm, respObj.Get("exchange")).Clone(),
 							})
 						}
 					}
@@ -258,7 +263,9 @@ func httpCacheFuncDefs() []JSFuncDef {
 					key := cacheKey(method, urlStr, headers, body)
 
 					if entry, ok := cache.get(key); ok {
-						return buildResponseObject(vm, entry.raw, entry.elapsed)
+						result := buildResponseObject(vm, entry.raw, entry.elapsed, entry.exchange)
+						_ = result.ToObject(vm).Set("cached", true)
+						return result
 					}
 
 					resp := doRequest(vm, opts.HTTPClient, method, urlStr, body, headers)
@@ -275,6 +282,7 @@ func httpCacheFuncDefs() []JSFuncDef {
 								raw:       rawBytes,
 								elapsed:   elapsedMs,
 								createdAt: time.Now(),
+								exchange:  exchangeFromValue(vm, respObj.Get("exchange")).Clone(),
 							})
 						}
 					}

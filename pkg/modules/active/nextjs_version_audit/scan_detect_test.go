@@ -56,6 +56,11 @@ func TestScanPerHost_FlagsVulnerableVersion(t *testing.T) {
 	for _, r := range res {
 		assertVersionCandidate(t, r)
 	}
+	for _, result := range res {
+		require.True(t, result.BaselineEvidence, "the version came from this input, not a chunk probe")
+		require.Empty(t, result.Request)
+		require.Empty(t, result.Response)
+	}
 }
 
 // TestScanPerHost_NoPrerequisiteAdvisoryIsStillCandidate is the regression test
