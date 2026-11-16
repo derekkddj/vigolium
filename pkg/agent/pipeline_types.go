@@ -9,6 +9,7 @@ import (
 
 	"github.com/vigolium/vigolium/internal/paths"
 	"github.com/vigolium/vigolium/internal/privatefile"
+	"github.com/vigolium/vigolium/internal/sessionpath"
 	"github.com/vigolium/vigolium/pkg/modules"
 	"go.uber.org/zap"
 )
@@ -101,7 +102,10 @@ func EnsureSessionDir(baseDir, agenticScanUUID string) (string, error) {
 			return "", fmt.Errorf("failed to resolve the state directory: no home directory and no %s", paths.StateDirEnv)
 		}
 	}
-	dir := filepath.Join(baseDir, agenticScanUUID)
+	dir, err := sessionpath.RunDir(baseDir, agenticScanUUID)
+	if err != nil {
+		return "", err
+	}
 	if err := privatefile.MkdirAll(dir); err != nil {
 		return "", fmt.Errorf("failed to create session dir: %w", err)
 	}
