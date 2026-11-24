@@ -125,12 +125,18 @@ func TestDBExportStreamsInPages(t *testing.T) {
 	for _, format := range dbExportTextFormats {
 		t.Run(format, func(t *testing.T) {
 			withDBExportPaging(t, n+100)
+			// jsonl counts every emitted envelope: the records and the six
+			// findings seeded on every other record.
+			want := n
+			if format == "jsonl" {
+				want = n + (n+1)/2
+			}
 			whole, count := renderDBExport(t, db, format)
-			require.Equal(t, n, count)
+			require.Equal(t, want, count)
 
 			pages := withDBExportPaging(t, 3)
 			paged, count := renderDBExport(t, db, format)
-			require.Equal(t, n, count, "the receipt counts every record")
+			require.Equal(t, want, count, "the receipt counts every emitted row")
 			require.Equal(t, whole, paged, "paging must not change a byte")
 			require.Equal(t, []int{3, 3, 3, 2}, *pages, "11 records are read as pages of at most 3")
 		})
@@ -166,12 +172,13 @@ func TestDBExportPagedJSONLContent(t *testing.T) {
 		"finding:mod-10", "finding:mod-08", "finding:mod-06", "finding:mod-04", "finding:mod-02", "finding:mod-00",
 	}, got)
 
-	// --limit/--offset are a window over the same order, and the findings
-	// follow the window.
+	// --limit/--offset are a window over the same order, applied to each
+	// type separately: findings are selected on their own, not through the
+	// record window.
 	exportLimit, exportOffset = 4, 3
 	out, count := renderDBExport(t, db, "jsonl")
-	require.Equal(t, 4, count)
-	require.Equal(t, map[string]int{"http_record": 4, "finding": 2}, countEnvelopeTypes(t, []byte(out)))
+	require.Equal(t, 7, count)
+	require.Equal(t, map[string]int{"http_record": 4, "finding": 3}, countEnvelopeTypes(t, []byte(out)))
 	require.Contains(t, out, `"uuid":"rec-07"`)
 	require.Contains(t, out, `"uuid":"rec-04"`)
 	require.NotContains(t, out, `"uuid":"rec-03"`)
@@ -182,8 +189,7 @@ func TestDBExportPagedJSONLContent(t *testing.T) {
 	exportLimit, exportOffset = 0, 9
 	out, count = renderDBExport(t, db, "jsonl")
 	require.Equal(t, 2, count)
-	require.Equal(t, map[string]int{"http_record": 2, "finding": 1}, countEnvelopeTypes(t, []byte(out)))
-	require.Contains(t, out, `"module_id":"mod-00"`)
+	require.Equal(t, map[string]int{"http_record": 2}, countEnvelopeTypes(t, []byte(out)), "six findings, all before offset 9")
 }
 
 // --uuid naming a record outside the other filters is still an error that
@@ -193,7 +199,9 @@ func TestDBExportUUIDNotFoundWritesNothing(t *testing.T) {
 	db := newExportTestDB(t)
 	seedDBExportPagingRecords(t, db, "", 3)
 	withDBExportPaging(t, 1)
-	exportRecordUUID, exportOffset = "rec-01", 1
+	// The other filters exclude it (an exact UUID ignores --limit/--offset).
+	exportRecordUUID = "rec-01"
+	swapGlobal(t, &exportStatus, []int{599})
 	for _, format := range []string{"json", "csv", "markdown-table"} {
 		exportFormat = format
 		var buf bytes.Buffer
