@@ -363,18 +363,24 @@ func (h *Handlers) buildSwarmConfig(req AgentSwarmRequest, projectUUID string) a
 
 	// Resolve source (git URL, archive, local path) and diff context
 	if sourcePath != "" || req.Diff != "" || req.LastCommits > 0 {
-		sessionDir := filepath.Join(settings.Agent.EffectiveSessionsDir(), "api-"+uuid.New().String()[:8])
-		resolved, resolvedFiles, dc, err := agent.ResolveSourceAndDiff(sourcePath, req.Diff, req.LastCommits, files, sessionDir)
+		sessionDir, err := agent.CreateExclusiveSessionDir(settings.Agent.EffectiveSessionsDir(), "api-"+uuid.NewString())
 		if err != nil {
 			// Carry on with the source as given, minus its credentials: the
 			// runner persists and prompts with cfg.SourcePath and never clones
 			// it, so a token in a git URL would only leak from here on.
-			zap.L().Warn("Source/diff resolution failed, proceeding with original values", zap.Error(scrubAgentSourceError(scrubAgentSourceError(err, sourcePath), req.Diff)))
+			zap.L().Warn("Failed to allocate source resolution session directory", zap.Error(err))
 			sourcePath = redactAgentSource(sourcePath)
 		} else {
-			sourcePath = resolved
-			files = resolvedFiles
-			swarmDiffCtx = dc
+			resolved, resolvedFiles, dc, err := agent.ResolveSourceAndDiff(sourcePath, req.Diff, req.LastCommits, files, sessionDir)
+			_ = os.Remove(sessionDir) // remove the reservation when local resolution left it empty
+			if err != nil {
+				zap.L().Warn("Source/diff resolution failed, proceeding with original values", zap.Error(scrubAgentSourceError(scrubAgentSourceError(err, sourcePath), req.Diff)))
+				sourcePath = redactAgentSource(sourcePath)
+			} else {
+				sourcePath = resolved
+				files = resolvedFiles
+				swarmDiffCtx = dc
+			}
 		}
 	}
 

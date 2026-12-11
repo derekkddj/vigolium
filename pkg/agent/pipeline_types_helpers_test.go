@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,6 +22,22 @@ func assertMode(t *testing.T, path string, want os.FileMode) {
 	}
 	if got := info.Mode().Perm(); got != want {
 		t.Errorf("mode of %s = %o, want %o", path, got, want)
+	}
+}
+
+func TestCreateExclusiveSessionDirRejectsCollision(t *testing.T) {
+	base := t.TempDir()
+	const runID = "api-1234abcd"
+
+	first, err := CreateExclusiveSessionDir(base, runID)
+	if err != nil {
+		t.Fatalf("CreateExclusiveSessionDir first call: %v", err)
+	}
+	if want := filepath.Join(base, runID); first != want {
+		t.Fatalf("first dir = %q, want %q", first, want)
+	}
+	if _, err := CreateExclusiveSessionDir(base, runID); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("second CreateExclusiveSessionDir error = %v, want os.ErrExist", err)
 	}
 }
 
