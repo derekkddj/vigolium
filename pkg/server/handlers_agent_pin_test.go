@@ -20,13 +20,13 @@ const pinOtherProject = "33333333-3333-4333-8333-333333333333"
 func seedPinnedRuns(t *testing.T, repo *database.Repository) {
 	t.Helper()
 	for _, run := range []*database.AgenticScan{
-		{UUID: "swarm-live", ProjectUUID: database.DefaultProjectUUID, Mode: "swarm", Status: "running"},
-		{UUID: "swarm-done", ProjectUUID: database.DefaultProjectUUID, Mode: "swarm", Status: "completed"},
-		{UUID: "swarm-other", ProjectUUID: pinOtherProject, Mode: "swarm", Status: "completed"},
-		{UUID: "audit-done", ProjectUUID: database.DefaultProjectUUID, Mode: "audit", Status: "failed"},
-		{UUID: "audit-live", ProjectUUID: database.DefaultProjectUUID, Mode: "audit", Status: "running"},
-		{UUID: "query-done", ProjectUUID: database.DefaultProjectUUID, Mode: "query", Status: "completed"},
-		{UUID: "autopilot-done", ProjectUUID: database.DefaultProjectUUID, Mode: "autopilot", Status: "completed"},
+		{UUID: "10000001-0000-4000-8000-000000000001", ProjectUUID: database.DefaultProjectUUID, Mode: "swarm", Status: "running"},
+		{UUID: "10000002-0000-4000-8000-000000000002", ProjectUUID: database.DefaultProjectUUID, Mode: "swarm", Status: "completed"},
+		{UUID: "10000003-0000-4000-8000-000000000003", ProjectUUID: pinOtherProject, Mode: "swarm", Status: "completed"},
+		{UUID: "10000004-0000-4000-8000-000000000004", ProjectUUID: database.DefaultProjectUUID, Mode: "audit", Status: "failed"},
+		{UUID: "10000005-0000-4000-8000-000000000005", ProjectUUID: database.DefaultProjectUUID, Mode: "audit", Status: "running"},
+		{UUID: "10000006-0000-4000-8000-000000000006", ProjectUUID: database.DefaultProjectUUID, Mode: "query", Status: "completed"},
+		{UUID: "10000007-0000-4000-8000-000000000007", ProjectUUID: database.DefaultProjectUUID, Mode: "autopilot", Status: "completed"},
 	} {
 		if err := repo.CreateAgenticScan(context.Background(), run); err != nil {
 			t.Fatalf("seed %s: %v", run.UUID, err)
@@ -72,13 +72,13 @@ func TestAgentEndpoints_RefusePinnedScanUUID(t *testing.T) {
 		contains   string
 		pinned     string
 	}{
-		{"swarm: finished swarm", "/api/agent/run/swarm", map[string]any{"input": "https://example.com"}, "already finished (completed)", "swarm-done"},
-		{"swarm: another project, even resuming", "/api/agent/run/swarm", map[string]any{"input": "https://example.com", "start_from": "scan"}, "another project", "swarm-other"},
-		{"swarm: another mode, even resuming", "/api/agent/run/swarm", map[string]any{"input": "https://example.com", "start_from": "scan"}, `existing "audit" run`, "audit-done"},
-		{"query: finished query", "/api/agent/run/query", map[string]any{"prompt": "hi"}, "already finished", "query-done"},
-		{"query: another mode", "/api/agent/run/query", map[string]any{"prompt": "hi"}, `existing "swarm" run`, "swarm-live"},
-		{"autopilot: finished autopilot", "/api/agent/run/autopilot", map[string]any{"target": "https://example.com"}, "already finished", "autopilot-done"},
-		{"autopilot: another project", "/api/agent/run/autopilot", map[string]any{"target": "https://example.com"}, "another project", "swarm-other"},
+		{"swarm: finished swarm", "/api/agent/run/swarm", map[string]any{"input": "https://example.com"}, "already finished (completed)", "10000002-0000-4000-8000-000000000002"},
+		{"swarm: another project, even resuming", "/api/agent/run/swarm", map[string]any{"input": "https://example.com", "start_from": "scan"}, "another project", "10000003-0000-4000-8000-000000000003"},
+		{"swarm: another mode, even resuming", "/api/agent/run/swarm", map[string]any{"input": "https://example.com", "start_from": "scan"}, `existing "audit" run`, "10000004-0000-4000-8000-000000000004"},
+		{"query: finished query", "/api/agent/run/query", map[string]any{"prompt": "hi"}, "already finished", "10000006-0000-4000-8000-000000000006"},
+		{"query: another mode", "/api/agent/run/query", map[string]any{"prompt": "hi"}, `existing "swarm" run`, "10000001-0000-4000-8000-000000000001"},
+		{"autopilot: finished autopilot", "/api/agent/run/autopilot", map[string]any{"target": "https://example.com"}, "already finished", "10000007-0000-4000-8000-000000000007"},
+		{"autopilot: another project", "/api/agent/run/autopilot", map[string]any{"target": "https://example.com"}, "another project", "10000003-0000-4000-8000-000000000003"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,7 +104,7 @@ func TestAgentEndpoints_RefusePinnedScanUUID(t *testing.T) {
 	if got := len(h.agentHeavySem); got != 0 {
 		t.Errorf("refused requests left %d heavy slots taken", got)
 	}
-	for _, id := range []string{"swarm-done", "query-done", "autopilot-done"} {
+	for _, id := range []string{"10000002-0000-4000-8000-000000000002", "10000006-0000-4000-8000-000000000006", "10000007-0000-4000-8000-000000000007"} {
 		run, err := repo.GetAgenticScan(context.Background(), id)
 		if err != nil || run.Status != "completed" {
 			t.Errorf("%s was rewritten: %+v (err %v)", id, run, err)
@@ -136,12 +136,12 @@ func TestAuditStart_RefusesPinnedScanUUID(t *testing.T) {
 	})
 
 	for _, tc := range []struct{ path, contains string }{
-		{"/single/audit-done", "already finished (failed)"},
-		{"/single/swarm-live", `existing "swarm" run, not a new audit run`},
-		{"/single/swarm-other", "another project"},
-		{"/combined/audit-done", "already finished (failed)"},
-		{"/combined/swarm-live", `existing "swarm" run, not a new audit run`},
-		{"/combined/swarm-other", "another project"},
+		{"/single/10000004-0000-4000-8000-000000000004", "already finished (failed)"},
+		{"/single/10000001-0000-4000-8000-000000000001", `existing "swarm" run, not a new audit run`},
+		{"/single/10000003-0000-4000-8000-000000000003", "another project"},
+		{"/combined/10000004-0000-4000-8000-000000000004", "already finished (failed)"},
+		{"/combined/10000001-0000-4000-8000-000000000001", `existing "swarm" run, not a new audit run`},
+		{"/combined/10000003-0000-4000-8000-000000000003", "another project"},
 	} {
 		status, body := doReq(t, app, http.MethodPost, tc.path, "", nil)
 		assertPinRefused(t, status, body, tc.contains)
@@ -172,16 +172,16 @@ func TestRefusePinnedAgentRun_Allows(t *testing.T) {
 	for _, q := range []string{
 		"pin=&mode=swarm",
 		"pin=fresh-uuid&mode=swarm",
-		"pin=swarm-live&mode=swarm",
-		"pin=audit-live&mode=audit",
-		"pin=swarm-done&mode=swarm&resume=1",
-		"pin=swarm-other&mode=swarm&project=" + pinOtherProject + "&resume=1",
+		"pin=10000001-0000-4000-8000-000000000001&mode=swarm",
+		"pin=10000005-0000-4000-8000-000000000005&mode=audit",
+		"pin=10000002-0000-4000-8000-000000000002&mode=swarm&resume=1",
+		"pin=10000003-0000-4000-8000-000000000003&mode=swarm&project=" + pinOtherProject + "&resume=1",
 	} {
 		if status, body := doReq(t, app, http.MethodPost, "/check?"+q, "", nil); status != http.StatusNoContent {
 			t.Errorf("%s: status %d, want 204; body %s", q, status, body)
 		}
 	}
 	// Resuming never lifts the other-mode refusal.
-	status, body := doReq(t, app, http.MethodPost, "/check?pin=audit-done&mode=swarm&resume=1", "", nil)
+	status, body := doReq(t, app, http.MethodPost, "/check?pin=10000004-0000-4000-8000-000000000004&mode=swarm&resume=1", "", nil)
 	assertPinRefused(t, status, body, `existing "audit" run`)
 }
