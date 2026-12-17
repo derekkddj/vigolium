@@ -171,7 +171,7 @@ type Handlers struct {
 	projectHeavyMu     sync.Mutex
 	projectHeavyActive map[string]int
 
-	// Background cleanup for completed agent run statuses
+	// Background pruning of completed agent statuses from the in-memory cache only
 	agentCleanupStop chan struct{}
 
 	// runCtx is the server-lifecycle context for background agent runs.
@@ -300,7 +300,7 @@ func (h *Handlers) agentDBCleanupLoop() {
 			now := time.Now()
 			h.agentMu.Lock()
 			for id, status := range h.agenticScanStatus {
-				if status.CompletedAt != nil && now.Sub(*status.CompletedAt) > time.Hour {
+				if status != nil && database.IsTerminalAgenticScanStatus(status.Status) && status.CompletedAt != nil && now.Sub(*status.CompletedAt) > time.Hour {
 					delete(h.agenticScanStatus, id)
 				}
 			}

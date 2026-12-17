@@ -8,6 +8,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/vigolium/vigolium/pkg/core/hosterrors"
 	"github.com/vigolium/vigolium/pkg/dedup"
+	"github.com/vigolium/vigolium/pkg/evidence"
 	"github.com/vigolium/vigolium/pkg/http"
 	"github.com/vigolium/vigolium/pkg/httpmsg"
 	"github.com/vigolium/vigolium/pkg/modules/infra"
@@ -271,6 +272,7 @@ func (m *Module) ScanPerRequest(
 			},
 			Metadata: map[string]any{output.MetaSignal: output.SignalInband},
 		}
+		modkit.SetPrimaryEvidence(ev, http.CaptureEvidence(resp), evidence.RoleAttack, "XXE entity payload")
 		resp.Close()
 		if !p.lead {
 			// A proof outranks any lead seen so far and ends the scan.

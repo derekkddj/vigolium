@@ -206,7 +206,12 @@ func httpAuthTestFuncDefs() []JSFuncDef {
 
 					for ri, rec := range records {
 						// Get original response first (send without auth modification)
-						origStatus, origBody := rawResponseStatusBody(doRawRequestBytesTo(httpClient, rec.rawReq, rec.targetURL))
+						origSlot := doRawRequestBytesTo(httpClient, rec.rawReq, rec.targetURL)
+						origStatus, origBody := rawResponseStatusBody(origSlot)
+						var original sobek.Value = sobek.Undefined()
+						if !origSlot.err && len(origSlot.raw) > 0 {
+							original = buildResponseObject(vm, origSlot.raw, origSlot.elapsed, origSlot.exchange)
+						}
 
 						// Build each session's request here, on the calling goroutine.
 						// The record's own credential headers are removed first, so a
@@ -241,41 +246,36 @@ func httpAuthTestFuncDefs() []JSFuncDef {
 						}
 						wg.Wait()
 
-						// Score each response against the original.
-						type sessionResult struct {
-							label      string
-							status     int
-							similarity float64
-							accessible bool
-						}
-						sessionResults := make([]sessionResult, numSessions)
-						for si, slot := range slots {
-							sr := sessionResult{label: sessions[si].label}
-							if !slot.err {
-								respStatus, respBody := rawResponseStatusBody(slot)
-								sr.status = respStatus
-								sr.similarity = jaccardSimilarity(origBody, respBody)
-
-								// Heuristic: accessible if same status class + high body similarity
-								if origStatus > 0 && respStatus > 0 {
-									sameStatusClass := (origStatus / 100) == (respStatus / 100)
-									sr.accessible = sameStatusClass && sr.similarity > 0.8
-								}
-							}
-							sessionResults[si] = sr
-						}
-
-						// Build result object for this record
+						// Score each response against the original, and build response
+						// objects (registering their invocation receipts) only after the
+						// workers finish, back on the VM thread.
 						sessResultsJS := make([]interface{}, numSessions)
 						accessibleCount := 0
-						for i, sr := range sessionResults {
-							sessResultsJS[i] = map[string]interface{}{
-								"session_label":   sr.label,
-								"status":          sr.status,
-								"body_similarity": sr.similarity,
-								"accessible":      sr.accessible,
+						for si, slot := range slots {
+							var response sobek.Value = sobek.Undefined()
+							respStatus := 0
+							sim := 0.0
+							accessible := false
+							if !slot.err {
+								var respBody string
+								respStatus, respBody = rawResponseStatusBody(slot)
+								sim = jaccardSimilarity(origBody, respBody)
+								response = buildResponseObject(vm, slot.raw, slot.elapsed, slot.exchange)
+
+								// Heuristic: accessible if same status class + high body similarity.
+								// Selection remains the script's explicit decision, not this score.
+								if origStatus > 0 && respStatus > 0 {
+									accessible = (origStatus/100) == (respStatus/100) && sim > 0.8
+								}
 							}
-							if sr.accessible {
+							sessResultsJS[si] = map[string]interface{}{
+								"session_label":   sessions[si].label,
+								"status":          respStatus,
+								"body_similarity": sim,
+								"accessible":      accessible,
+								"response":        response,
+							}
+							if accessible {
 								accessibleCount++
 							}
 						}
@@ -294,6 +294,7 @@ func httpAuthTestFuncDefs() []JSFuncDef {
 						}
 
 						results[ri] = map[string]interface{}{
+							"original":      original,
 							"record_uuid":   rec.uuid,
 							"url":           rec.url,
 							"results":       sessResultsJS,
