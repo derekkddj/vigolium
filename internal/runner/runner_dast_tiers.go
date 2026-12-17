@@ -2,10 +2,12 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"sort"
 	"time"
 
+	"github.com/vigolium/vigolium/pkg/apicontract"
 	"github.com/vigolium/vigolium/pkg/core"
 	"github.com/vigolium/vigolium/pkg/core/stats"
 	"github.com/vigolium/vigolium/pkg/database"
@@ -202,24 +204,33 @@ func mergeModuleMetrics(a, b map[string]stats.ModuleStatsSnapshot) map[string]st
 	return out
 }
 
-// resumeScanRow re-opens an existing scan row for --resume-scan: it must exist
-// in this scan's project (lookupResumeScan); its status goes back to running.
-// A stop request that ended the earlier run is cleared, on the row and as the
-// session's stop sentinel: nothing else removes it, so the resumed run's first
-// heartbeat would deliver it again and the scan would stop itself every time.
+// resumeScanRow re-opens a terminal row for --resume-scan in its captured
+// project. The old durable STOP is consumed atomically with the transition;
+// live rows (including another resume's winner) must never lose their STOP.
+// The session's stop sentinel is cleared too: nothing else removes it, so the
+// resumed run's first heartbeat would deliver it again and the scan would stop
+// itself every time.
 func (r *Runner) resumeScanRow(ctx context.Context, scanUUID string) error {
-	if _, err := r.lookupResumeScan(ctx, scanUUID); err != nil {
-		return err
-	}
-	_, err := r.repository.DB().NewUpdate().Model((*database.Scan)(nil)).
-		Set("status = ?", "running").
-		Set("stop_requested_at = NULL").
-		Set("stop_requested_by = NULL").
-		Set("updated_at = CURRENT_TIMESTAMP").
-		Where("uuid = ?", scanUUID).
-		Exec(ctx)
+	scan, err := r.lookupResumeScan(ctx, scanUUID)
 	if err != nil {
 		return err
+	}
+	switch scan.Status {
+	case "completed", "failed", "cancelled":
+	default:
+		return &ResumeError{ScanUUID: scanUUID, Kind: apicontract.CodeScanRunning,
+			Message: fmt.Sprintf("--resume-scan %s: the scan is not terminal (status %s); stop or reap it before resuming", scanUUID, scan.Status)}
+	}
+	if err := r.checkResumeCompatibility(scan); err != nil {
+		return err
+	}
+	resumed, err := r.repository.ResumeNativeScan(ctx, scan)
+	if err != nil {
+		return err
+	}
+	if !resumed {
+		return &ResumeError{ScanUUID: scanUUID, Kind: apicontract.CodeConflict,
+			Message: fmt.Sprintf("--resume-scan %s: the scan changed while resuming; reload its status before retrying", scanUUID)}
 	}
 	clearStopSentinel(sessionsDirFor(r.settings), scanUUID)
 	return nil
